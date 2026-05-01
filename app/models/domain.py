@@ -16,6 +16,7 @@ class CalibrationState(BaseModel):
 class SessionRecord(BaseModel):
     session_id: str
     driver_id: str
+    owner_user_id: str | None = None
     car_id: str | None = None
     state: SessionState = SessionState.PRECHECK
     created_at: datetime

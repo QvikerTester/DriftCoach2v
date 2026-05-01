@@ -30,3 +30,33 @@ def get_coaching(session_id: str, _user=Depends(require_permission("review:coach
     if coaching is None:
         raise HTTPException(status_code=404, detail="Coaching not ready.")
     return coaching.model_dump()
+
+
+@router.get("/sessions/{session_id}/analyses")
+def list_analyses(session_id: str, _user=Depends(require_permission("analysis:read"))) -> dict[str, object]:
+    data = repo.list_analyses_for_session(session_id=session_id, owner_user_id=_user.user_id)
+    return {"session_id": session_id, "analyses": data}
+
+
+@router.get("/analysis/{analysis_id}")
+def get_analysis(analysis_id: str, _user=Depends(require_permission("analysis:read"))) -> dict[str, object]:
+    run = repo.get_analysis_run(analysis_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+    if _user.role != "admin" and run["owner_user_id"] != _user.user_id:
+        raise HTTPException(status_code=403, detail="Analysis access denied.")
+    payload = repo.get_analysis_payload(analysis_id)
+    return {"run": run, "payload": payload.model_dump() if payload else None}
+
+
+@router.get("/sessions/{session_id}/raw-manifest")
+def get_raw_manifest(session_id: str, _user=Depends(require_permission("session:raw_read"))) -> dict[str, object]:
+    session = repo.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    if _user.role != "admin" and session.owner_user_id != _user.user_id:
+        raise HTTPException(status_code=403, detail="Session access denied.")
+    manifest = repo.get_raw_session_manifest(session_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Raw manifest not found.")
+    return manifest.model_dump()

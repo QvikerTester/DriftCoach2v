@@ -9,6 +9,7 @@ from app.db.base import Base
 class SessionORM(Base):
     __tablename__ = "sessions"
     session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     driver_id: Mapped[str] = mapped_column(String(128), index=True)
     car_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     state: Mapped[str] = mapped_column(String(32), index=True)
@@ -32,6 +33,8 @@ class TelemetryPointORM(Base):
     chunk_id: Mapped[str] = mapped_column(String(128), index=True)
     sequence_id: Mapped[int] = mapped_column(Integer)
     ts_ms: Mapped[int] = mapped_column(Integer)
+    t_wall_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    t_monotonic_ns: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lat: Mapped[float] = mapped_column(Float)
     lng: Mapped[float] = mapped_column(Float)
     speed_kmh: Mapped[float] = mapped_column(Float)
@@ -156,3 +159,85 @@ class UserActionTokenORM(Base):
     is_used: Mapped[bool] = mapped_column(Boolean, default=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class RawSessionORM(Base):
+    __tablename__ = "raw_sessions"
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(String(128), index=True)
+    device_id: Mapped[str] = mapped_column(String(128), index=True)
+    calibration_snapshot: Mapped[dict] = mapped_column(JSON)
+    context_metadata: Mapped[dict] = mapped_column(JSON)
+    upload_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    hardware_sku: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    vehicle_profile_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    decoder_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class VehicleProfileORM(Base):
+    __tablename__ = "vehicle_profiles"
+    profile_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(String(128), index=True)
+    make: Mapped[str] = mapped_column(String(128))
+    model: Mapped[str] = mapped_column(String(128))
+    year_min: Mapped[int] = mapped_column(Integer)
+    year_max: Mapped[int] = mapped_column(Integer)
+    bus_speed_kbps: Mapped[int] = mapped_column(Integer)
+    decoder_version: Mapped[str] = mapped_column(String(64))
+    signal_definitions: Mapped[list] = mapped_column(JSON)
+    extra: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class RawChunkORM(Base):
+    __tablename__ = "raw_chunks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(128), index=True)
+    chunk_id: Mapped[str] = mapped_column(String(128), index=True)
+    object_key: Mapped[str] = mapped_column(String(512))
+    checksum_sha256: Mapped[str] = mapped_column(String(128))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    content_type: Mapped[str] = mapped_column(String(128))
+    sample_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class TrackMapVersionORM(Base):
+    __tablename__ = "track_map_versions"
+    map_version_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(String(128), index=True)
+    track_id: Mapped[str] = mapped_column(String(128), index=True)
+    lifecycle: Mapped[str] = mapped_column(String(32), index=True)
+    geometry_ref: Mapped[str] = mapped_column(String(512))
+    quality_summary: Mapped[dict] = mapped_column(JSON)
+    parent_version_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class AnalysisRunORM(Base):
+    __tablename__ = "analysis_runs"
+    analysis_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(128), index=True)
+    owner_user_id: Mapped[str] = mapped_column(String(128), index=True)
+    map_version_id: Mapped[str] = mapped_column(String(128), index=True)
+    analyzer_version: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    failure_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    sync_report: Mapped[dict] = mapped_column(JSON)
+    best_run_policy_id: Mapped[str] = mapped_column(String(64))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+
+
+class AnalysisPayloadORM(Base):
+    __tablename__ = "analysis_payloads"
+    analysis_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(128), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=False))

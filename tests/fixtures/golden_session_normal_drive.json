@@ -1,0 +1,11 @@
+{
+  "session_id": "golden-normal-001",
+  "description": "Normal drive should produce low drift angle signal.",
+  "points": [
+    {"sequence_id": 0, "ts_ms": 0, "lat": 41.0, "lng": 44.0, "speed_kmh": 40.0, "yaw_rate_dps": 2.0, "lateral_g": 0.05, "longitudinal_g": 0.02},
+    {"sequence_id": 1, "ts_ms": 100, "lat": 41.0001, "lng": 44.0001, "speed_kmh": 42.0, "yaw_rate_dps": 3.0, "lateral_g": 0.08, "longitudinal_g": 0.04},
+    {"sequence_id": 2, "ts_ms": 200, "lat": 41.0002, "lng": 44.0002, "speed_kmh": 43.0, "yaw_rate_dps": 3.5, "lateral_g": 0.09, "longitudinal_g": 0.05},
+    {"sequence_id": 3, "ts_ms": 300, "lat": 41.0003, "lng": 44.0003, "speed_kmh": 41.0, "yaw_rate_dps": 2.5, "lateral_g": 0.07, "longitudinal_g": 0.01},
+    {"sequence_id": 4, "ts_ms": 400, "lat": 41.0004, "lng": 44.0004, "speed_kmh": 39.0, "yaw_rate_dps": 2.0, "lateral_g": 0.05, "longitudinal_g": -0.01}
+  ]
+}

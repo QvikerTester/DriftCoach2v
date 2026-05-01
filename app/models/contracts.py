@@ -22,6 +22,8 @@ class SensorHealth(str, Enum):
 class TelemetryPoint(BaseModel):
     sequence_id: int = Field(ge=0)
     ts_ms: int = Field(ge=0)
+    t_wall_ms: int | None = Field(default=None, ge=0)
+    t_monotonic_ns: int | None = Field(default=None, ge=0)
     lat: float
     lng: float
     speed_kmh: float = Field(ge=0)

@@ -5,6 +5,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.base import SessionLocal
 from app.db.models import (
+    AnalysisPayloadORM,
+    AnalysisRunORM,
     CalibrationORM,
     CarORM,
     CoachingORM,
@@ -13,35 +15,47 @@ from app.db.models import (
     FeatureORM,
     IngestedChunkORM,
     MaintenanceORM,
+    RawChunkORM,
+    RawSessionORM,
     SessionORM,
     SetupPresetORM,
     TelemetryPointORM,
+    TrackMapVersionORM,
+    VehicleProfileORM,
     RefreshTokenORM,
     UserORM,
     UserActionTokenORM,
 )
 from app.models.contracts import CoachingOutput, DriftEvent, FeatureVector, TelemetryPoint
 from app.models.domain import CalibrationState, CarProfile, MaintenanceLog, SessionRecord, SetupPreset
+from app.models.postsession import AnalysisResultPayload, AnalysisStatus, MapLifecycle, RawChunkManifest, RawSessionManifest
+from app.models.vehicle_profile import VehicleProfile
 
 
 class SqlRepository:
+    @staticmethod
+    def _state_value(state) -> str:
+        return state.value if hasattr(state, "value") else str(state)
+
     def upsert_session(self, record: SessionRecord) -> None:
         with SessionLocal() as db:
             existing = db.get(SessionORM, record.session_id)
             if existing is None:
                 existing = SessionORM(
                     session_id=record.session_id,
+                    owner_user_id=record.owner_user_id,
                     driver_id=record.driver_id,
                     car_id=record.car_id,
-                    state=record.state.value,
+                    state=self._state_value(record.state),
                     created_at=record.created_at,
                     updated_at=record.updated_at,
                 )
                 db.add(existing)
             else:
+                existing.owner_user_id = record.owner_user_id
                 existing.driver_id = record.driver_id
                 existing.car_id = record.car_id
-                existing.state = record.state.value
+                existing.state = self._state_value(record.state)
                 existing.updated_at = record.updated_at
             db.commit()
 
@@ -53,11 +67,20 @@ class SqlRepository:
             return SessionRecord(
                 session_id=row.session_id,
                 driver_id=row.driver_id,
+                owner_user_id=row.owner_user_id,
                 car_id=row.car_id,
                 state=row.state,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
+
+    def get_session_owned_by(self, session_id: str, user_id: str) -> SessionRecord | None:
+        session = self.get_session(session_id)
+        if session is None:
+            return None
+        if session.owner_user_id != user_id:
+            return None
+        return session
 
     def save_chunk_if_new(self, chunk_key: str, session_id: str, points: list[TelemetryPoint]) -> bool:
         _, chunk_id = chunk_key.split(":", maxsplit=1)
@@ -76,6 +99,8 @@ class SqlRepository:
                         chunk_id=chunk_id,
                         sequence_id=p.sequence_id,
                         ts_ms=p.ts_ms,
+                        t_wall_ms=p.t_wall_ms,
+                        t_monotonic_ns=p.t_monotonic_ns,
                         lat=p.lat,
                         lng=p.lng,
                         speed_kmh=p.speed_kmh,
@@ -103,6 +128,8 @@ class SqlRepository:
                 TelemetryPoint(
                     sequence_id=r.sequence_id,
                     ts_ms=r.ts_ms,
+                    t_wall_ms=r.t_wall_ms,
+                    t_monotonic_ns=r.t_monotonic_ns,
                     lat=r.lat,
                     lng=r.lng,
                     speed_kmh=r.speed_kmh,
@@ -353,11 +380,307 @@ class SqlRepository:
                 SessionRecord(
                     session_id=r.session_id,
                     driver_id=r.driver_id,
+                    owner_user_id=r.owner_user_id,
                     car_id=r.car_id,
                     state=r.state,
                     created_at=r.created_at,
                     updated_at=r.updated_at,
                 )
+                for r in rows
+            ]
+
+    # ---------- raw session / blob manifest ----------
+    def upsert_raw_session_manifest(self, manifest: RawSessionManifest) -> None:
+        with SessionLocal() as db:
+            existing = db.get(RawSessionORM, manifest.session_id)
+            if existing is None:
+                existing = RawSessionORM(
+                    session_id=manifest.session_id,
+                    owner_user_id=manifest.owner_user_id,
+                    device_id=manifest.device_id,
+                    calibration_snapshot=manifest.calibration_snapshot,
+                    context_metadata=manifest.context_metadata,
+                    upload_completed_at=manifest.upload_completed_at,
+                    created_at=self.now(),
+                    hardware_sku=manifest.hardware_sku,
+                    vehicle_profile_id=manifest.vehicle_profile_id,
+                    decoder_version=manifest.decoder_version,
+                )
+                db.add(existing)
+            else:
+                existing.owner_user_id = manifest.owner_user_id
+                existing.device_id = manifest.device_id
+                existing.calibration_snapshot = manifest.calibration_snapshot
+                existing.context_metadata = manifest.context_metadata
+                existing.upload_completed_at = manifest.upload_completed_at
+                existing.hardware_sku = manifest.hardware_sku
+                existing.vehicle_profile_id = manifest.vehicle_profile_id
+                existing.decoder_version = manifest.decoder_version
+            db.commit()
+
+    def replace_raw_chunks(self, session_id: str, chunks: list[RawChunkManifest]) -> None:
+        with SessionLocal() as db:
+            db.execute(delete(RawChunkORM).where(RawChunkORM.session_id == session_id))
+            db.add_all(
+                [
+                    RawChunkORM(
+                        session_id=session_id,
+                        chunk_id=c.chunk_id,
+                        object_key=c.object_key,
+                        checksum_sha256=c.checksum_sha256,
+                        byte_size=c.byte_size,
+                        content_type=c.content_type,
+                        sample_count=c.sample_count,
+                        created_at=self.now(),
+                    )
+                    for c in chunks
+                ]
+            )
+            db.commit()
+
+    def get_raw_session_manifest(self, session_id: str) -> RawSessionManifest | None:
+        with SessionLocal() as db:
+            session = db.get(RawSessionORM, session_id)
+            if session is None:
+                return None
+            chunks = db.scalars(select(RawChunkORM).where(RawChunkORM.session_id == session_id)).all()
+            return RawSessionManifest(
+                session_id=session.session_id,
+                owner_user_id=session.owner_user_id,
+                device_id=session.device_id,
+                calibration_snapshot=session.calibration_snapshot or {},
+                context_metadata=session.context_metadata or {},
+                chunks=[
+                    RawChunkManifest(
+                        chunk_id=c.chunk_id,
+                        object_key=c.object_key,
+                        checksum_sha256=c.checksum_sha256,
+                        byte_size=c.byte_size,
+                        content_type=c.content_type,
+                        sample_count=c.sample_count,
+                    )
+                    for c in chunks
+                ],
+                upload_completed_at=session.upload_completed_at,
+                hardware_sku=getattr(session, "hardware_sku", None),
+                vehicle_profile_id=getattr(session, "vehicle_profile_id", None),
+                decoder_version=getattr(session, "decoder_version", None),
+            )
+
+    # ---------- map lifecycle ----------
+    def upsert_track_map(
+        self,
+        map_version_id: str,
+        owner_user_id: str,
+        track_id: str,
+        lifecycle: str,
+        geometry_ref: str,
+        quality_summary: dict,
+        parent_version_id: str | None = None,
+    ) -> None:
+        with SessionLocal() as db:
+            existing = db.get(TrackMapVersionORM, map_version_id)
+            if existing is None:
+                db.add(
+                    TrackMapVersionORM(
+                        map_version_id=map_version_id,
+                        owner_user_id=owner_user_id,
+                        track_id=track_id,
+                        lifecycle=lifecycle,
+                        geometry_ref=geometry_ref,
+                        quality_summary=quality_summary,
+                        parent_version_id=parent_version_id,
+                        created_at=self.now(),
+                        updated_at=self.now(),
+                    )
+                )
+            else:
+                existing.lifecycle = lifecycle
+                existing.geometry_ref = geometry_ref
+                existing.quality_summary = quality_summary
+                existing.parent_version_id = parent_version_id
+                existing.updated_at = self.now()
+            db.commit()
+
+    def get_track_map(self, map_version_id: str) -> TrackMapVersionORM | None:
+        with SessionLocal() as db:
+            return db.get(TrackMapVersionORM, map_version_id)
+
+    def list_track_maps_for_user(self, owner_user_id: str) -> list[dict]:
+        with SessionLocal() as db:
+            rows = db.scalars(
+                select(TrackMapVersionORM).where(TrackMapVersionORM.owner_user_id == owner_user_id)
+            ).all()
+            return [
+                {
+                    "map_version_id": r.map_version_id,
+                    "track_id": r.track_id,
+                    "lifecycle": r.lifecycle,
+                    "quality_summary": r.quality_summary or {},
+                    "geometry_ref": r.geometry_ref,
+                    "parent_version_id": r.parent_version_id,
+                }
+                for r in rows
+            ]
+
+    def promote_track_map(self, owner_user_id: str, map_version_id: str) -> bool:
+        with SessionLocal() as db:
+            target = db.get(TrackMapVersionORM, map_version_id)
+            if target is None:
+                return False
+            if target.owner_user_id != owner_user_id:
+                return False
+            previous_active = db.scalars(
+                select(TrackMapVersionORM).where(
+                    TrackMapVersionORM.owner_user_id == owner_user_id,
+                    TrackMapVersionORM.track_id == target.track_id,
+                    TrackMapVersionORM.lifecycle == MapLifecycle.ACTIVE.value,
+                )
+            ).all()
+            for row in previous_active:
+                if row.map_version_id != map_version_id:
+                    row.lifecycle = MapLifecycle.SUPERSEDED.value
+                    row.updated_at = self.now()
+            target.lifecycle = MapLifecycle.ACTIVE.value
+            target.updated_at = self.now()
+            db.commit()
+            return True
+
+    def set_track_map_lifecycle(self, owner_user_id: str, map_version_id: str, lifecycle: str) -> bool:
+        with SessionLocal() as db:
+            target = db.get(TrackMapVersionORM, map_version_id)
+            if target is None or target.owner_user_id != owner_user_id:
+                return False
+            target.lifecycle = lifecycle
+            target.updated_at = self.now()
+            db.commit()
+            return True
+
+    # ---------- analysis lifecycle ----------
+    def create_analysis_run(
+        self,
+        analysis_id: str,
+        session_id: str,
+        owner_user_id: str,
+        map_version_id: str,
+        analyzer_version: str,
+        best_run_policy_id: str = "best_run_policy_v1",
+    ) -> None:
+        with SessionLocal() as db:
+            db.add(
+                AnalysisRunORM(
+                    analysis_id=analysis_id,
+                    session_id=session_id,
+                    owner_user_id=owner_user_id,
+                    map_version_id=map_version_id,
+                    analyzer_version=analyzer_version,
+                    status=AnalysisStatus.QUEUED.value,
+                    failure_code=None,
+                    job_id=None,
+                    sync_report={},
+                    best_run_policy_id=best_run_policy_id,
+                    started_at=None,
+                    finished_at=None,
+                    created_at=self.now(),
+                )
+            )
+            db.commit()
+
+    def set_analysis_job(self, analysis_id: str, job_id: str | None = None) -> None:
+        with SessionLocal() as db:
+            row = db.get(AnalysisRunORM, analysis_id)
+            if row is None:
+                return
+            row.job_id = job_id
+            db.commit()
+
+    def set_analysis_status(
+        self,
+        analysis_id: str,
+        status: AnalysisStatus,
+        failure_code: str | None = None,
+        sync_report: dict | None = None,
+    ) -> None:
+        with SessionLocal() as db:
+            row = db.get(AnalysisRunORM, analysis_id)
+            if row is None:
+                return
+            row.status = status.value
+            row.failure_code = failure_code
+            if sync_report is not None:
+                row.sync_report = sync_report
+            if status == AnalysisStatus.RUNNING:
+                row.started_at = self.now()
+            if status in {AnalysisStatus.SUCCEEDED, AnalysisStatus.FAILED, AnalysisStatus.CANCELLED}:
+                row.finished_at = self.now()
+            db.commit()
+
+    def save_analysis_payload(self, payload: AnalysisResultPayload) -> None:
+        with SessionLocal() as db:
+            existing = db.get(AnalysisPayloadORM, payload.analysis_id)
+            value = payload.model_dump()
+            if existing is None:
+                db.add(
+                    AnalysisPayloadORM(
+                        analysis_id=payload.analysis_id,
+                        session_id=payload.session_id,
+                        payload=value,
+                        created_at=self.now(),
+                        updated_at=self.now(),
+                    )
+                )
+            else:
+                existing.payload = value
+                existing.updated_at = self.now()
+            db.commit()
+
+    def get_analysis_run(self, analysis_id: str) -> dict | None:
+        with SessionLocal() as db:
+            row = db.get(AnalysisRunORM, analysis_id)
+            if row is None:
+                return None
+            return {
+                "analysis_id": row.analysis_id,
+                "session_id": row.session_id,
+                "owner_user_id": row.owner_user_id,
+                "map_version_id": row.map_version_id,
+                "analyzer_version": row.analyzer_version,
+                "status": row.status,
+                "failure_code": row.failure_code,
+                "job_id": row.job_id,
+                "sync_report": row.sync_report or {},
+                "best_run_policy_id": row.best_run_policy_id,
+                "started_at": row.started_at,
+                "finished_at": row.finished_at,
+                "created_at": row.created_at,
+            }
+
+    def get_analysis_payload(self, analysis_id: str) -> AnalysisResultPayload | None:
+        with SessionLocal() as db:
+            row = db.get(AnalysisPayloadORM, analysis_id)
+            if row is None:
+                return None
+            return AnalysisResultPayload.model_validate(row.payload)
+
+    def list_analyses_for_session(self, session_id: str, owner_user_id: str) -> list[dict]:
+        with SessionLocal() as db:
+            rows = db.scalars(
+                select(AnalysisRunORM).where(
+                    AnalysisRunORM.session_id == session_id,
+                    AnalysisRunORM.owner_user_id == owner_user_id,
+                )
+            ).all()
+            return [
+                {
+                    "analysis_id": r.analysis_id,
+                    "status": r.status,
+                    "failure_code": r.failure_code,
+                    "map_version_id": r.map_version_id,
+                    "analyzer_version": r.analyzer_version,
+                    "created_at": r.created_at,
+                    "started_at": r.started_at,
+                    "finished_at": r.finished_at,
+                }
                 for r in rows
             ]
 
@@ -487,17 +810,115 @@ class SqlRepository:
             row.is_used = True
             db.commit()
 
+    def upsert_vehicle_profile(self, profile: VehicleProfile, owner_user_id: str) -> None:
+        now = self.now()
+        with SessionLocal() as db:
+            existing = db.get(VehicleProfileORM, profile.profile_id)
+            payload = {
+                "owner_user_id": owner_user_id,
+                "make": profile.make,
+                "model": profile.model,
+                "year_min": profile.year_min,
+                "year_max": profile.year_max,
+                "bus_speed_kbps": profile.bus_speed_kbps,
+                "decoder_version": profile.decoder_version,
+                "signal_definitions": [s.model_dump() for s in profile.signal_definitions],
+                "extra": dict(profile.extra),
+                "updated_at": now,
+            }
+            if existing is None:
+                db.add(
+                    VehicleProfileORM(
+                        profile_id=profile.profile_id,
+                        created_at=now,
+                        **payload,
+                    )
+                )
+            else:
+                if existing.owner_user_id != owner_user_id:
+                    db.rollback()
+                    raise ValueError("vehicle_profile_owner_mismatch")
+                for k, v in payload.items():
+                    setattr(existing, k, v)
+            db.commit()
+
+    def get_vehicle_profile(self, profile_id: str) -> VehicleProfile | None:
+        with SessionLocal() as db:
+            row = db.get(VehicleProfileORM, profile_id)
+            if row is None:
+                return None
+            from app.models.vehicle_profile import CanSignalDefinition
+
+            return VehicleProfile(
+                profile_id=row.profile_id,
+                make=row.make,
+                model=row.model,
+                year_min=row.year_min,
+                year_max=row.year_max,
+                bus_speed_kbps=row.bus_speed_kbps,
+                decoder_version=row.decoder_version,
+                signal_definitions=[CanSignalDefinition(**s) for s in (row.signal_definitions or [])],
+                extra=dict(row.extra or {}),
+            )
+
+    def get_vehicle_profile_owned(self, profile_id: str, owner_user_id: str) -> VehicleProfile | None:
+        with SessionLocal() as db:
+            row = db.get(VehicleProfileORM, profile_id)
+            if row is None or row.owner_user_id != owner_user_id:
+                return None
+            from app.models.vehicle_profile import CanSignalDefinition
+
+            return VehicleProfile(
+                profile_id=row.profile_id,
+                make=row.make,
+                model=row.model,
+                year_min=row.year_min,
+                year_max=row.year_max,
+                bus_speed_kbps=row.bus_speed_kbps,
+                decoder_version=row.decoder_version,
+                signal_definitions=[CanSignalDefinition(**s) for s in (row.signal_definitions or [])],
+                extra=dict(row.extra or {}),
+            )
+
+    def list_vehicle_profiles_for_user(self, owner_user_id: str) -> list[VehicleProfile]:
+        with SessionLocal() as db:
+            rows = db.scalars(select(VehicleProfileORM).where(VehicleProfileORM.owner_user_id == owner_user_id)).all()
+            from app.models.vehicle_profile import CanSignalDefinition
+
+            out: list[VehicleProfile] = []
+            for row in rows:
+                out.append(
+                    VehicleProfile(
+                        profile_id=row.profile_id,
+                        make=row.make,
+                        model=row.model,
+                        year_min=row.year_min,
+                        year_max=row.year_max,
+                        bus_speed_kbps=row.bus_speed_kbps,
+                        decoder_version=row.decoder_version,
+                        signal_definitions=[CanSignalDefinition(**s) for s in (row.signal_definitions or [])],
+                        extra=dict(row.extra or {}),
+                    )
+                )
+            return out
+
     def stats_overview(self) -> dict[str, int]:
         with SessionLocal() as db:
             total_users = len(db.scalars(select(UserORM.user_id)).all())
             total_sessions = len(db.scalars(select(SessionORM.session_id)).all())
             total_cars = len(db.scalars(select(CarORM.car_id)).all())
             dead_letters = len(db.scalars(select(DeadLetterORM.id)).all())
+            maps = len(db.scalars(select(TrackMapVersionORM.map_version_id)).all())
+            analyses = len(db.scalars(select(AnalysisRunORM.analysis_id)).all())
+            vehicle_profiles = len(db.scalars(select(VehicleProfileORM.profile_id)).all())
         return {
             "users": total_users,
             "sessions": total_sessions,
             "cars": total_cars,
             "dead_letters": dead_letters,
+            "maps": maps,
+            "analyses": analyses,
+            "vehicle_profiles": vehicle_profiles,
         }
 
     def now(self) -> datetime:

@@ -47,6 +47,11 @@ PERMISSIONS: dict[str, set[str]] = {
     "review:coaching": {UserRole.ADMIN.value, UserRole.USER.value},
     "garage:manage": {UserRole.USER.value, UserRole.ADMIN.value},
     "ops:deadletters": {UserRole.ADMIN.value},
+    "analysis:start": {UserRole.USER.value, UserRole.ADMIN.value},
+    "analysis:read": {UserRole.USER.value, UserRole.ADMIN.value},
+    "session:raw_read": {UserRole.USER.value, UserRole.ADMIN.value},
+    "map:manage": {UserRole.USER.value, UserRole.ADMIN.value},
+    "map:promote": {UserRole.USER.value, UserRole.ADMIN.value},
 }
 
 
@@ -60,3 +65,12 @@ def require_permission(permission: str, paid_required: bool = False):
         return user
 
     return _checker
+
+
+def require_session_owner(session_id: str, user=Depends(get_current_user)):
+    if user.role == UserRole.ADMIN.value:
+        return user
+    session = repo.get_session(session_id)
+    if session is None or session.owner_user_id != user.user_id:
+        raise HTTPException(status_code=403, detail="Session access denied.")
+    return user

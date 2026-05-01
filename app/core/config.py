@@ -1,6 +1,11 @@
 import os
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+def _csv_keys(env_name: str) -> tuple[str, ...]:
+    raw = os.getenv(env_name, "")
+    return tuple(k.strip() for k in raw.split(",") if k.strip())
 
 
 class Settings(BaseModel):
@@ -16,6 +21,15 @@ class Settings(BaseModel):
     jwt_exp_minutes: int = int(os.getenv("JWT_EXP_MINUTES", "120"))
     bootstrap_admin_email: str = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "admin@driftcoach.local")
     bootstrap_admin_password: str = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "Admin123!")
+    hardware_device_api_keys: tuple[str, ...] = Field(default_factory=lambda: _csv_keys("HARDWARE_DEVICE_API_KEYS"))
+    hardware_ingest_user_id: str | None = os.getenv("HARDWARE_INGEST_USER_ID") or None
+    hardware_ota_manifest_url: str | None = os.getenv("HARDWARE_OTA_MANIFEST_URL") or None
+    hardware_storage_high_endurance: bool = os.getenv("HARDWARE_STORAGE_HIGH_ENDURANCE", "false").lower() == "true"
+
+    def hardware_device_key_valid(self, key: str | None) -> bool:
+        if not key or not self.hardware_device_api_keys:
+            return False
+        return key in self.hardware_device_api_keys
 
 
 settings = Settings()

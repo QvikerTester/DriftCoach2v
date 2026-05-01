@@ -2,6 +2,10 @@
 
 Backend foundation for the Drift Coach mobile app.
 
+## Planning status
+
+Roadmap and detailed specs (post-session analyzer, authz, blob manifest, judging rubric alignment with pro **line / angle / style / speed** dimensions, golden validation) live in the **Cursor plan**: *Post-Session Analyzer MVP*.
+
 ## Service Flow Diagram
 
 ```mermaid
@@ -104,6 +108,13 @@ flowchart LR
 - Email verification and password reset flows via tokenized endpoints.
 - Fine-grained permission matrix (RBAC policy map) enforced per route in `app/api/deps.py`.
 - Admin APIs + lightweight web admin panel in `app/api/routes_admin.py`.
+- Post-session analysis lifecycle with immutable raw manifests and explicit analysis runs:
+  - upload finalization: `/api/v1/ingest/sessions/finalize-upload`
+  - queue analysis: `/api/v1/ingest/sessions/finish`
+  - list analyses: `/api/v1/review/sessions/{session_id}/analyses`
+  - analysis status/result: `/api/v1/review/analysis/{analysis_id}`
+- Map lifecycle endpoints (draft/promote/archive/list) in `app/api/routes_admin.py`.
+- OpenTelemetry spans in worker pipeline and basic golden fixture test in `tests/`.
 - Reliability and observability endpoints in `app/api/routes_ops.py`:
   - health: `/api/v1/ops/health`
   - SLO targets: `/api/v1/ops/slo`
@@ -147,6 +158,12 @@ flowchart LR
   - `POST /api/v1/auth/email/verification/confirm`
   - `POST /api/v1/auth/password-reset/request`
   - `POST /api/v1/auth/password-reset/confirm`
+- Post-session workflow:
+  - `POST /api/v1/ingest/sessions/start`
+  - `POST /api/v1/ingest/telemetry`
+  - `POST /api/v1/ingest/sessions/finalize-upload`
+  - `POST /api/v1/ingest/sessions/finish` (requires `map_version_id`)
+  - `GET /api/v1/review/analysis/{analysis_id}`
 
 - Development note: verification/reset endpoints currently return raw action tokens in API response for easy testing.
   In production, replace this with email delivery (SMTP/provider) and never expose raw tokens in responses.
