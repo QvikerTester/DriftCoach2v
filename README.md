@@ -2,6 +2,92 @@
 
 Backend foundation for the Drift Coach mobile app.
 
+## Service Flow Diagram
+
+```mermaid
+flowchart LR
+  mobileClient[MobileClient]
+  adminBrowser[AdminBrowser]
+  swaggerUi[SwaggerUI]
+
+  subgraph apiLayer [FastAPIApp]
+    authApi[AuthAPI]
+    ingestApi[IngestAPI]
+    reviewApi[ReviewAPI]
+    garageApi[GarageAPI]
+    opsApi[OpsAPI]
+    adminApi[AdminAPI]
+    rbacDeps[RBACDependencies]
+  end
+
+  subgraph authLayer [AuthServices]
+    jwtService[JWTService]
+    refreshService[RefreshTokenService]
+    actionTokenService[ActionTokenService]
+    passwordHashService[PasswordHashService]
+  end
+
+  subgraph asyncLayer [AsyncProcessing]
+    celeryWorker[CeleryWorker]
+    analysisPipeline[AnalysisPipeline]
+    qualityService[QualityService]
+    eventsService[EventDetectionService]
+    featuresService[FeatureExtractionService]
+    aiService[AIAnalysisService]
+  end
+
+  subgraph dataLayer [PersistenceAndInfra]
+    sqlRepo[SQLRepository]
+    postgresDb[PostgreSQLTimescaleDB]
+    redisBroker[RedisBroker]
+    metricsStore[PrometheusMetrics]
+  end
+
+  mobileClient --> authApi
+  mobileClient --> ingestApi
+  mobileClient --> reviewApi
+  mobileClient --> garageApi
+
+  adminBrowser --> adminApi
+  swaggerUi --> authApi
+  swaggerUi --> ingestApi
+  swaggerUi --> reviewApi
+  swaggerUi --> garageApi
+  swaggerUi --> opsApi
+  swaggerUi --> adminApi
+
+  authApi --> rbacDeps
+  ingestApi --> rbacDeps
+  reviewApi --> rbacDeps
+  garageApi --> rbacDeps
+  opsApi --> rbacDeps
+  adminApi --> rbacDeps
+
+  authApi --> jwtService
+  authApi --> refreshService
+  authApi --> actionTokenService
+  authApi --> passwordHashService
+
+  authApi --> sqlRepo
+  ingestApi --> sqlRepo
+  reviewApi --> sqlRepo
+  garageApi --> sqlRepo
+  opsApi --> sqlRepo
+  adminApi --> sqlRepo
+  sqlRepo --> postgresDb
+
+  ingestApi --> redisBroker
+  redisBroker --> celeryWorker
+  celeryWorker --> analysisPipeline
+  analysisPipeline --> qualityService
+  analysisPipeline --> eventsService
+  analysisPipeline --> featuresService
+  analysisPipeline --> aiService
+  analysisPipeline --> sqlRepo
+
+  opsApi --> metricsStore
+```
+
 ## What is implemented
 
 - Canonical telemetry, event, feature, and coaching contracts in `app/models/contracts.py`.
