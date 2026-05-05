@@ -7,6 +7,7 @@ from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_garage import router as garage_router
 from app.api.routes_ingest import router as ingest_router
+from app.api.routes_mobile import maps_router, router as mobile_router
 from app.api.routes_ops import analysis_counter, analysis_latency, ingest_counter, router as ops_router
 from app.api.routes_review import router as review_router
 from app.core.config import settings
@@ -52,3 +53,5 @@ app.include_router(garage_router, prefix=settings.api_prefix)
 app.include_router(ops_router, prefix=settings.api_prefix)
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(admin_router, prefix=settings.api_prefix)
+app.include_router(mobile_router, prefix=settings.api_prefix)
+app.include_router(maps_router, prefix=settings.api_prefix)

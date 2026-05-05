@@ -128,6 +128,7 @@ flowchart LR
    - `DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/driftcoach`
    - `REDIS_URL=redis://localhost:6379/0`
    - Optional local synchronous worker mode: `CELERY_TASK_ALWAYS_EAGER=true`
+   - Optional mobile demo auth key(s): `MOBILE_APP_API_KEYS=demo-key-1,demo-key-2`
 3. Start Celery worker:
    - `celery -A app.workers.celery_app.celery_app worker --loglevel=info`
 4. Start API:
@@ -164,6 +165,11 @@ flowchart LR
   - `POST /api/v1/ingest/sessions/finalize-upload`
   - `POST /api/v1/ingest/sessions/finish` (requires `map_version_id`)
   - `GET /api/v1/review/analysis/{analysis_id}`
+- Mobile one-call workflow:
+  - `POST /api/v1/mobile/analyze` (Bearer JWT or `X-App-Api-Key`)
+  - `POST /api/v1/maps/upsert` (optional map sync from local mobile tracks)
+- Mobile contract examples:
+  - `docs/mobile-api.md`
 
 - Development note: verification/reset endpoints currently return raw action tokens in API response for easy testing.
   In production, replace this with email delivery (SMTP/provider) and never expose raw tokens in responses.

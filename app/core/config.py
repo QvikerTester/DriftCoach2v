@@ -25,11 +25,18 @@ class Settings(BaseModel):
     hardware_ingest_user_id: str | None = os.getenv("HARDWARE_INGEST_USER_ID") or None
     hardware_ota_manifest_url: str | None = os.getenv("HARDWARE_OTA_MANIFEST_URL") or None
     hardware_storage_high_endurance: bool = os.getenv("HARDWARE_STORAGE_HIGH_ENDURANCE", "false").lower() == "true"
+    mobile_app_api_keys: tuple[str, ...] = Field(default_factory=lambda: _csv_keys("MOBILE_APP_API_KEYS"))
+    mobile_ai_force_timeout: bool = os.getenv("MOBILE_AI_FORCE_TIMEOUT", "false").lower() == "true"
 
     def hardware_device_key_valid(self, key: str | None) -> bool:
         if not key or not self.hardware_device_api_keys:
             return False
         return key in self.hardware_device_api_keys
+
+    def mobile_app_key_valid(self, key: str | None) -> bool:
+        if not key or not self.mobile_app_api_keys:
+            return False
+        return key in self.mobile_app_api_keys
 
 
 settings = Settings()
