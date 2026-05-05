@@ -123,31 +123,83 @@ flowchart LR
 ## Run locally
 
 1. Install dependencies:
-   - `pip install fastapi uvicorn pydantic prometheus-client opentelemetry-api sqlalchemy "psycopg[binary]" celery redis PyJWT "passlib[bcrypt]" python-multipart email-validator`
+   - `pip install -e .`
 2. Set environment variables:
-   - `DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/driftcoach`
-   - `REDIS_URL=redis://localhost:6379/0`
-   - Optional local synchronous worker mode: `CELERY_TASK_ALWAYS_EAGER=true`
-   - Optional mobile demo auth key(s): `MOBILE_APP_API_KEYS=demo-key-1,demo-key-2`
-3. Start Celery worker:
+   - Copy `.env.example` and adjust values for your environment.
+   - Required baseline:
+     - `DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/driftcoach`
+     - `REDIS_URL=redis://localhost:6379/0`
+     - `JWT_SECRET=<strong-secret>`
+3. Run migrations:
+   - `python -m alembic upgrade head`
+4. Start Celery worker:
    - `celery -A app.workers.celery_app.celery_app worker --loglevel=info`
-4. Start API:
+5. Start API:
    - `uvicorn app.main:app --reload`
-5. Open docs:
+6. Open docs:
    - `http://127.0.0.1:8000/docs`
-6. Open admin panel:
+7. Open admin panel:
    - `http://127.0.0.1:8000/api/v1/admin/panel`
+
+## Run with Docker Compose
+
+- Build and start:
+  - `docker compose up --build`
+- API: `http://127.0.0.1:8000`
+- Includes: `api + worker + postgres + redis`
+- Migrations run automatically in API container startup command.
+
+## Render deployment
+
+- Render blueprint file: `render.yaml`
+- Services included:
+  - `driftcoach-api` (web service)
+  - `driftcoach-worker` (Celery worker)
+  - managed PostgreSQL + Redis
+- Health endpoint:
+  - `/api/v1/ops/health`
+- Pre-deploy migration command:
+  - `python -m alembic upgrade head`
+- Production safety requirements:
+  - `APP_ENV=production`
+  - `MOBILE_ALLOW_UNAUTHENTICATED=false`
+  - `AUTH_EXPOSE_ACTION_TOKENS=false`
+  - Strong `JWT_SECRET`
+
+## Authentication modes
+
+- Dashboard/admin APIs:
+  - JWT bearer via `/api/v1/auth/login`
+- Mobile endpoints:
+  - Bearer JWT or `X-App-Api-Key`
+  - Optional unauthenticated development-only mode via `MOBILE_ALLOW_UNAUTHENTICATED=true`
+- Hardware ingest endpoints:
+  - `X-Device-Api-Key` and configured `HARDWARE_INGEST_USER_ID`
+
+## App parity matrix
+
+- Cloud mobile analysis:
+  - `POST /api/v1/mobile/analyze`
+  - Stable response keys: `score` + `tips`
+  - Deterministic fallback response when AI/provider fails
+- Track map sync:
+  - `POST /api/v1/maps/upsert`
+- Box/device protocol reference (non-cloud):
+  - `ws://<box-ip>:8080/telemetry`
+  - `ws://<box-ip>:8080/status`
+  - `GET /logs/{sessionId}` planned at device layer
 
 ## Notes
 
-- Tables are auto-created at startup in `app/db/init_db.py`; TimescaleDB hypertable creation is attempted automatically on PostgreSQL.
+- Alembic is the schema source-of-truth. Use migrations for schema changes.
+- SQLite `create_all` remains enabled only for local convenience.
 - Swagger/OpenAPI is enabled at:
   - `/docs` (Swagger UI)
   - `/redoc`
   - `/openapi.json`
-- Bootstrap admin account is auto-created on startup:
-  - email from `BOOTSTRAP_ADMIN_EMAIL` (default `admin@driftcoach.local`)
-  - password from `BOOTSTRAP_ADMIN_PASSWORD` (default `Admin123!`) - change this in production.
+- Bootstrap admin can be auto-created when `BOOTSTRAP_ADMIN_ENABLED=true`.
+- In production, disable bootstrap admin unless intentionally used for controlled bootstrap.
+- In production, verification/reset endpoints do not expose raw action tokens when `AUTH_EXPOSE_ACTION_TOKENS=false`.
 - Auth endpoints:
   - `POST /api/v1/auth/register`
   - `POST /api/v1/auth/login` (OAuth2 form fields: `username`, `password`)
@@ -170,6 +222,3 @@ flowchart LR
   - `POST /api/v1/maps/upsert` (optional map sync from local mobile tracks)
 - Mobile contract examples:
   - `docs/mobile-api.md`
-
-- Development note: verification/reset endpoints currently return raw action tokens in API response for easy testing.
-  In production, replace this with email delivery (SMTP/provider) and never expose raw tokens in responses.

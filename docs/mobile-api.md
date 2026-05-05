@@ -1,12 +1,18 @@
 # Mobile API Contract
 
-This document captures the minimal backend API surface required by Drift Coach mobile integration.
+This document is the source-of-truth contract for DriftCoach mobile integration with `DriftCoach2v`.
 
 ## Analyze Session
 
 - Endpoint: `POST /api/v1/mobile/analyze`
-- Auth: either `Authorization: Bearer <jwt>` or `X-App-Api-Key: <static-key>`
+- Auth:
+  - Production: requires either `Authorization: Bearer <jwt>` or `X-App-Api-Key: <static-key>`
+  - Development: can allow unauthenticated calls when `MOBILE_ALLOW_UNAUTHENTICATED=true`
 - Contract: OpenAPI schema is available in `/docs` and `/openapi.json` via `MobileAnalyzeRequest` and `MobileAnalyzeResponse`.
+- Response compatibility:
+  - `score` keys are stable: `overall`, `angle`, `smoothness`, `line`, `speed`
+  - `tips` is always a list of objects with `id`, `severity`, `title`, `body`, and optional `anchor`
+  - On AI/provider failure, backend must return deterministic fallback response instead of 5xx
 
 ### Curl (happy path)
 
@@ -60,3 +66,21 @@ curl -X POST "http://127.0.0.1:8000/api/v1/mobile/analyze" \
 - Endpoint: `POST /api/v1/maps/upsert`
 - Returns: `mapVersionId`
 - Purpose: allow mobile to sync local track map and then call existing ingest finish pipeline with map linkage.
+
+## App Logic Parity Checklist
+
+- `POST /api/v1/mobile/analyze` contract remains backward compatible with app payload/response.
+- `POST /api/v1/maps/upsert` returns `mapVersionId` and accepts mobile map points.
+- Auth behavior matches environment policy (strict in production, optional bypass only in development when explicitly enabled).
+- CORS origins are set via `CORS_ALLOWED_ORIGINS` for app runtime environments.
+
+## Box/Device Protocol Expectations
+
+The mobile app also depends on on-device Box endpoints. These are documented here for parity tracking:
+
+- WebSocket telemetry stream: `ws://<box-ip>:8080/telemetry`
+- WebSocket status stream: `ws://<box-ip>:8080/status`
+- Control command contract: `ping`, `start`, `stop`, `calibrate`, `obdScan`
+- Planned log recovery endpoint: `GET http://<box-ip>:8080/logs/{sessionId}`
+
+Note: Box protocol endpoints are device/edge interfaces, not routes exposed by the cloud FastAPI service.

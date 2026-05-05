@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from time import perf_counter
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes_admin import router as admin_router
 from app.api.routes_auth import router as auth_router
@@ -19,8 +20,10 @@ from app.services.auth import ensure_bootstrap_admin
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     configure_logging()
+    settings.validate_production()
     init_db()
-    ensure_bootstrap_admin()
+    if settings.bootstrap_admin_enabled:
+        ensure_bootstrap_admin()
     yield
 
 
@@ -33,6 +36,15 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json",
 )
+
+if settings.cors_allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_allowed_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 @app.middleware("http")

@@ -22,18 +22,31 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 def create_access_token(user: UserPublic) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_exp_minutes)
+    role_value = user.role.value if hasattr(user.role, "value") else str(user.role)
+    tier_value = user.tier.value if hasattr(user.tier, "value") else str(user.tier)
     payload = {
         "sub": user.user_id,
         "email": user.email,
-        "role": user.role.value,
-        "tier": user.tier.value,
+        "role": role_value,
+        "tier": tier_value,
+        "type": "access",
+        "iss": settings.jwt_issuer,
+        "iat": datetime.now(timezone.utc),
         "exp": expire,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
 def decode_access_token(token: str) -> dict:
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        issuer=settings.jwt_issuer,
+    )
+    if payload.get("type") != "access":
+        raise jwt.InvalidTokenError("Invalid token type.")
+    return payload
 
 
 def _hash_token(token: str) -> str:
@@ -43,7 +56,7 @@ def _hash_token(token: str) -> str:
 def create_refresh_token(user: UserPublic) -> str:
     raw = f"{uuid4()}:{user.user_id}:{datetime.now(timezone.utc).timestamp()}"
     token_hash = _hash_token(raw)
-    expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).replace(tzinfo=None)
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=settings.jwt_refresh_exp_days)).replace(tzinfo=None)
     repo.save_refresh_token(token_id=str(uuid4()), user_id=user.user_id, token_hash=token_hash, expires_at=expires_at)
     return raw
 
@@ -84,6 +97,8 @@ def consume_user_action_token(raw_token: str, action_type: str):
 
 
 def ensure_bootstrap_admin() -> None:
+    if not settings.bootstrap_admin_enabled:
+        return
     existing = repo.get_user_by_email(settings.bootstrap_admin_email)
     if existing is not None:
         return

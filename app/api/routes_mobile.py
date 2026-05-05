@@ -207,10 +207,13 @@ def _mobile_auth(
     credentials: HTTPAuthorizationCredentials | None = Security(_bearer_scheme),
     x_app_api_key: str | None = Header(default=None, alias="X-App-Api-Key"),
 ):
+    # Precedence: Bearer token -> app key -> optional dev bypass.
     if credentials and credentials.scheme.lower() == "bearer":
         return {"auth_mode": "jwt"}
     if settings.mobile_app_key_valid(x_app_api_key):
         return {"auth_mode": "app_key"}
+    if settings.mobile_allow_unauthenticated and not settings.is_production:
+        return {"auth_mode": "dev_unauthenticated"}
     raise HTTPException(status_code=401, detail="Missing valid bearer token or X-App-Api-Key.")
 
 

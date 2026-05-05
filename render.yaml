@@ -1,0 +1,77 @@
+services:
+  - type: web
+    name: driftcoach-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/ops/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: driftcoach-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: driftcoach-redis
+          property: connectionString
+      - key: JWT_SECRET
+        sync: false
+      - key: MOBILE_APP_API_KEYS
+        sync: false
+      - key: HARDWARE_DEVICE_API_KEYS
+        sync: false
+      - key: HARDWARE_INGEST_USER_ID
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: MOBILE_ALLOW_UNAUTHENTICATED
+        value: "false"
+      - key: AUTH_EXPOSE_ACTION_TOKENS
+        value: "false"
+      - key: BOOTSTRAP_ADMIN_ENABLED
+        value: "false"
+    preDeployCommand: python -m alembic upgrade head
+
+  - type: worker
+    name: driftcoach-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A app.workers.celery_app.celery_app worker --loglevel=info
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: driftcoach-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: driftcoach-redis
+          property: connectionString
+      - key: JWT_SECRET
+        sync: false
+      - key: MOBILE_APP_API_KEYS
+        sync: false
+      - key: HARDWARE_DEVICE_API_KEYS
+        sync: false
+      - key: HARDWARE_INGEST_USER_ID
+        sync: false
+      - key: MOBILE_ALLOW_UNAUTHENTICATED
+        value: "false"
+      - key: AUTH_EXPOSE_ACTION_TOKENS
+        value: "false"
+      - key: BOOTSTRAP_ADMIN_ENABLED
+        value: "false"
+
+databases:
+  - name: driftcoach-postgres
+    databaseName: driftcoach
+    user: driftcoach
+
+  - name: driftcoach-redis
+    plan: starter

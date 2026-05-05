@@ -1,8 +1,9 @@
 from fastapi.testclient import TestClient
 
+from app.db.init_db import init_db
 from app.main import app
 
-
+init_db()
 client = TestClient(app)
 
 
@@ -69,3 +70,19 @@ def test_mobile_analyze_ai_timeout_uses_fallback(monkeypatch):
     body = response.json()
     assert body["score"]["overall"] > 0
     assert any(tip["id"] == "analysis-fallback" for tip in body["tips"])
+
+
+def test_mobile_analyze_allows_valid_app_api_key(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.mobile_app_api_keys", ("mobile-key-1",))
+    response = client.post(
+        "/api/v1/mobile/analyze",
+        json=_valid_payload(),
+        headers={"X-App-Api-Key": "mobile-key-1"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_mobile_analyze_blocks_unauthenticated_when_disabled(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.mobile_allow_unauthenticated", False)
+    response = client.post("/api/v1/mobile/analyze", json=_valid_payload())
+    assert response.status_code == 401, response.text

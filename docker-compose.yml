@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: driftcoach
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/driftcoach
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: dev-insecure-jwt-secret
+      MOBILE_ALLOW_UNAUTHENTICATED: "true"
+      AUTH_EXPOSE_ACTION_TOKENS: "true"
+      BOOTSTRAP_ADMIN_ENABLED: "true"
+      BOOTSTRAP_ADMIN_EMAIL: admin@driftcoach.local
+      BOOTSTRAP_ADMIN_PASSWORD: Admin123!
+      CORS_ALLOWED_ORIGINS: http://localhost:19006,http://localhost:8081
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    command: >
+      sh -c "python -m alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  worker:
+    build: .
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/driftcoach
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: dev-insecure-jwt-secret
+      MOBILE_ALLOW_UNAUTHENTICATED: "true"
+      AUTH_EXPOSE_ACTION_TOKENS: "true"
+      BOOTSTRAP_ADMIN_ENABLED: "false"
+    depends_on:
+      - db
+      - redis
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info
+
+volumes:
+  postgres_data:

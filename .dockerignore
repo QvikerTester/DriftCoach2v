@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.venv/
+venv/
+.git/
+.gitignore
+tests/
+docs/
+driftcoach.db
+*.db
+alembic/versions/__pycache__/

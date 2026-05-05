@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import get_current_user, require_admin
+from app.core.config import settings
 from app.models.auth import (
     AccountTier,
     ConfirmActionRequest,
@@ -28,6 +29,10 @@ from app.services.auth import (
 from app.storage.repository import repo
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _auth_error(detail: str = "Authentication failed.") -> HTTPException:
+    return HTTPException(status_code=401, detail=detail)
 
 
 def _to_user_public(row) -> UserPublic:
@@ -69,7 +74,7 @@ def register(payload: UserCreate) -> TokenResponse:
 def login(form_data: OAuth2PasswordRequestForm = Depends()) -> TokenResponse:
     user = repo.get_user_by_email(form_data.username)
     if user is None or not verify_password(form_data.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials.")
+        raise _auth_error("Invalid credentials.")
     user_public = _to_user_public(user)
     access_token = create_access_token(user_public)
     refresh_token = create_refresh_token(user_public)
@@ -99,10 +104,10 @@ def admin_set_tier(user_id: str, tier: AccountTier, _admin=Depends(require_admin
 def refresh(payload: RefreshRequest) -> TokenResponse:
     row = validate_refresh_token(payload.refresh_token)
     if row is None:
-        raise HTTPException(status_code=401, detail="Invalid refresh token.")
+        raise _auth_error("Invalid refresh token.")
     user = repo.get_user_by_id(row.user_id)
     if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="Invalid user.")
+        raise _auth_error("Invalid user.")
     user_public = _to_user_public(user)
     access_token = create_access_token(user_public)
     refresh_token = create_refresh_token(user_public)
@@ -122,7 +127,9 @@ def request_email_verification(payload: EmailActionRequest) -> dict[str, str]:
     if user is None:
         return {"status": "ok", "detail": "If account exists, verification email token was generated."}
     token = issue_user_action_token(user_id=user.user_id, action_type="email_verify", ttl_minutes=60)
-    return {"status": "ok", "verification_token": token}
+    if settings.auth_expose_action_tokens:
+        return {"status": "ok", "verification_token": token}
+    return {"status": "ok", "detail": "If account exists, verification message was queued."}
 
 
 @router.post("/email/verification/confirm")
@@ -140,7 +147,9 @@ def request_password_reset(payload: EmailActionRequest) -> dict[str, str]:
     if user is None:
         return {"status": "ok", "detail": "If account exists, password reset token was generated."}
     token = issue_user_action_token(user_id=user.user_id, action_type="password_reset", ttl_minutes=30)
-    return {"status": "ok", "reset_token": token}
+    if settings.auth_expose_action_tokens:
+        return {"status": "ok", "reset_token": token}
+    return {"status": "ok", "detail": "If account exists, password reset message was queued."}
 
 
 @router.post("/password-reset/confirm")
