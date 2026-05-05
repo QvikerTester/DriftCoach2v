@@ -68,10 +68,12 @@ services:
       - key: BOOTSTRAP_ADMIN_ENABLED
         value: "false"
 
+  - type: redis
+    name: driftcoach-redis
+    ipAllowList: []
+    plan: free
+
 databases:
   - name: driftcoach-postgres
     databaseName: driftcoach
     user: driftcoach
-
-  - name: driftcoach-redis
-    plan: starter
